@@ -18,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
       - name: Check whether AI is configured
@@ -57,7 +57,9 @@ jobs:
               "provider": "gemini",
               "model": "gemini-3.5-flash-lite",
               "api_key_env": "GOOGLE_API_KEY",
-              "languages": ["zh"],
+              "languages": [
+                "zh"
+              ],
               "max_tokens": 4096,
               "throttle_sec": 5,
               "analysis_concurrency": 1,
@@ -67,31 +69,244 @@ jobs:
               "profiles_dir": "profiles",
               "default_profile": "tech-news",
               "profile_settings": {
-                "tech-news": {"threshold": 7.0, "topic_dedup": true},
-                "tech-blog": {"threshold": 6.0, "topic_dedup": true},
-                "finance-news": {"threshold": 7.0, "topic_dedup": true}
+                "tech-news": {
+                  "threshold": 5,
+                  "topic_dedup": true
+                },
+                "finance-news": {
+                  "threshold": 5,
+                  "topic_dedup": true
+                },
+                "world-news": {
+                  "threshold": 5,
+                  "topic_dedup": true
+                }
               }
             },
             "sources": {
-              "hackernews": {"enabled": true, "fetch_top_stories": 12, "min_score": 100, "profile": "tech-news"},
+              "hackernews": {
+                "enabled": true,
+                "fetch_top_stories": 15,
+                "min_score": 80,
+                "profile": "tech-news"
+              },
               "github": [
-                {"type": "repo_releases", "owner": "openai", "repo": "openai-agents-python", "enabled": true, "profile": "tech-news"},
-                {"type": "repo_releases", "owner": "langchain-ai", "repo": "langgraph", "enabled": true, "profile": "tech-news"}
+                {
+                  "type": "repo_releases",
+                  "owner": "openai",
+                  "repo": "openai-agents-python",
+                  "enabled": true,
+                  "profile": "tech-news"
+                },
+                {
+                  "type": "repo_releases",
+                  "owner": "langchain-ai",
+                  "repo": "langgraph",
+                  "enabled": true,
+                  "profile": "tech-news"
+                }
               ],
               "rss": [
-                {"name": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "category": "ai-tools", "profile": "tech-news"},
-                {"name": "CNBC Finance", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", "category": "finance", "profile": "finance-news"}
+                {
+                  "name": "BBC Technology",
+                  "url": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+                  "profile": "tech-news",
+                  "enabled": true
+                },
+                {
+                  "name": "TechCrunch",
+                  "url": "https://techcrunch.com/feed/",
+                  "profile": "tech-news",
+                  "enabled": true
+                },
+                {
+                  "name": "The Guardian Technology",
+                  "url": "https://www.theguardian.com/technology/rss",
+                  "profile": "tech-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Google News Technology",
+                  "url": "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en",
+                  "profile": "tech-news",
+                  "enabled": true
+                },
+                {
+                  "name": "BBC Business",
+                  "url": "https://feeds.bbci.co.uk/news/business/rss.xml",
+                  "profile": "finance-news",
+                  "enabled": true
+                },
+                {
+                  "name": "CNBC Economy",
+                  "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+                  "profile": "finance-news",
+                  "enabled": true
+                },
+                {
+                  "name": "The Guardian Business",
+                  "url": "https://www.theguardian.com/business/rss",
+                  "profile": "finance-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Google News Business",
+                  "url": "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-US&gl=US&ceid=US:en",
+                  "profile": "finance-news",
+                  "enabled": true
+                },
+                {
+                  "name": "BBC World",
+                  "url": "https://feeds.bbci.co.uk/news/world/rss.xml",
+                  "profile": "world-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Al Jazeera",
+                  "url": "https://www.aljazeera.com/xml/rss/all.xml",
+                  "profile": "world-news",
+                  "enabled": true
+                },
+                {
+                  "name": "DW World",
+                  "url": "https://rss.dw.com/rdf/rss-en-world",
+                  "profile": "world-news",
+                  "enabled": true
+                },
+                {
+                  "name": "The Guardian World",
+                  "url": "https://www.theguardian.com/world/rss",
+                  "profile": "world-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Google News World",
+                  "url": "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en",
+                  "profile": "world-news",
+                  "enabled": true
+                }
               ],
-              "reddit": {"enabled": false},
-              "telegram": {"enabled": false}
+              "reddit": {
+                "enabled": false
+              },
+              "telegram": {
+                "enabled": false
+              }
             },
-            "digest": {"max_items": 10, "profile_order": ["tech-news", "tech-blog", "finance-news"]},
-            "collection": {"time_window_hours": 24},
-            "webhook": {"enabled": false}
+            "digest": {
+              "max_items": 30,
+              "group_by": "profile",
+              "profile_order": [
+                "tech-news",
+                "finance-news",
+                "world-news"
+              ],
+              "category_groups": {
+                "technology": {
+                  "name": "科技",
+                  "limit": 10,
+                  "categories": [
+                    "tech-news"
+                  ]
+                },
+                "finance": {
+                  "name": "财经",
+                  "limit": 10,
+                  "categories": [
+                    "finance-news"
+                  ]
+                },
+                "society": {
+                  "name": "社会",
+                  "limit": 10,
+                  "categories": [
+                    "world-news"
+                  ]
+                }
+              }
+            },
+            "collection": {
+              "time_window_hours": 24
+            },
+            "webhook": {
+              "enabled": false
+            }
           }
           JSON
-          uv run horizon --hours 24
-          test -n "$(find docs/_posts -name '*summary-zh.md' -print -quit)"
+          uv run python - <<'PY'
+          from collections import defaultdict, deque
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import json, re, sys
+          from src.orchestrator import HorizonOrchestrator
+          from src.scrapers.collector import sub_source_label
+          from src.main import main
+          
+          # A general-news profile, rather than applying technology scoring to world affairs.
+          p = Path('profiles/world-news')
+          p.mkdir(exist_ok=True)
+          p.joinpath('profile.json').write_text(json.dumps({
+              'id':'world-news','name':'World and Society','display_names':{'zh':'社会新闻'},
+              'match':'match.md','analysis':'analysis.md',
+              'enrichment':{'prompt':'enrichment.md','blocks':[
+                  {'id':'summary','type':'section','tools':[],'primary':True},
+                  {'id':'background','type':'section','tools':['web_search'],'optional':True},
+                  {'id':'impact','type':'section','tools':['web_search'],'optional':True}
+              ]}}, ensure_ascii=False), encoding='utf-8')
+          p.joinpath('match.md').write_text('Major international and domestic public affairs, society, geopolitics, climate, health, education, law, culture and humanitarian developments. Avoid tech-first or finance-first items.', encoding='utf-8')
+          p.joinpath('analysis.md').write_text('''# Global society news scoring
+          Rate news by verified public significance, scale of societal impact, international relevance, immediacy and evidence, not sensationalism. Cover different world regions: Asia, Europe, Americas, Africa and Middle East. 9-10: major global or national consequences; 7-8: significant public affairs or societal change; 5-6: credible relevant developments with concrete impact; 3-4: minor local incident, routine commentary or speculative claims; 0-2: spam, unverified, duplicate or unrelated. Prioritize verified facts and new developments over opinion and celebrity news. Score across regions using the same standard. Use 3-5 topic tags.''', encoding='utf-8')
+          p.joinpath('enrichment.md').write_text('''# Global public affairs editor
+          summary: Explain what happened, where, who is affected, and what is verified in 2-4 short Chinese sentences. Distinguish claims from confirmed facts and avoid speculative or sensational wording.
+          background: Briefly explain only relevant context supported by reliable evidence; omit if unsupported.
+          impact: State concrete consequences for people, policy or society; distinguish uncertainty. For violent events avoid operational details, weapon models or gear, attacker tactics and perspectives; do not rank events by harm or sensationalize casualties. Avoid inventing facts, numbers or quotes. Give a concise Chinese headline and preserve the original source link.''', encoding='utf-8')
+          # Make the two existing domain rubrics focus on global importance, not niche popularity.
+          with Path('profiles/tech-news/analysis.md').open('a',encoding='utf-8') as f:
+              f.write('\nPrioritize worldwide AI, science, chips, major technology companies, regulation, cybersecurity and important infrastructure or product advances. Give minor developer-only tools lower priority. Rank by real-world impact, not clicks or geographic bias.\n')
+          with Path('profiles/finance-news/analysis.md').open('a',encoding='utf-8') as f:
+              f.write('\nPrioritize global macroeconomic policy, central banks, markets, trade, currencies, major companies, key data and developments across regions. Distinguish facts and forecasts.\n')
+          # Stay within the project's free quota: at most 40 candidates per domain,
+          # balanced round-robin across feeds, newest first within each feed.
+          original_collect = HorizonOrchestrator.collect_for_digest
+          async def bounded_collect(self, since):
+              report, items = await original_collect(self, since)
+              groups = defaultdict(lambda: defaultdict(deque))
+              for item in sorted(items, key=lambda x: x.published_at, reverse=True):
+                  if item.profile in ('tech-news','finance-news','world-news'):
+                      source = item.metadata.get('feed_name') or (item.source_type.value + ':' + sub_source_label(item))
+                      groups[item.profile][source].append(item)
+              selected = []
+              for profile in ('tech-news','finance-news','world-news'):
+                  queues = groups[profile]
+                  batch = []
+                  while len(batch) < 40 and any(queues.values()):
+                      for queue in queues.values():
+                          if queue and len(batch) < 40:
+                              batch.append(queue.popleft())
+                  print(f'{profile}: {len(batch)} candidates for scoring')
+                  selected.extend(batch)
+              return report, selected
+          HorizonOrchestrator.collect_for_digest = bounded_collect
+          # Never mistake the earlier same-day digest for a successful fresh run.
+          today = datetime.now(timezone.utc).date().isoformat()
+          summary = Path(f'data/summaries/horizon-{today}-zh.md')
+          post = Path(f'docs/_posts/{today}-summary-zh.md')
+          summary.unlink(missing_ok=True)
+          post.unlink(missing_ok=True)
+          sys.argv = ['horizon','--hours','24']
+          main()
+          if not summary.is_file() or not post.is_file():
+              raise RuntimeError('No new digest generated; keeping the previously published page.')
+          # Show actual counts and the target even when the day's reliable news is sparse.
+          body = summary.read_text(encoding='utf-8')
+          counts = {k:len(re.findall(r'<a id="item-'+k+r'-\d+">',body)) for k in ('tech-news','finance-news','world-news')}
+          line = '\n> 分栏实际数量：科技 '+str(counts['tech-news'])+'/10 · 财经 '+str(counts['finance-news'])+'/10 · 社会 '+str(counts['world-news'])+'/10。若不足 10 条，仅展示可信且符合条件的新闻。\n'
+          for file in (summary,post):
+              content = file.read_text(encoding='utf-8')
+              content = re.sub(r'(?m)^(> 从[^\n]+\n)',lambda m:m.group(1)+line,content,count=1)
+              file.write_text(content,encoding='utf-8')
+          print('Published per-category counts:',counts)
+          PY
       - name: Archive generated digest
         if: steps.preflight.outputs.generate == 'true'
         run: |
