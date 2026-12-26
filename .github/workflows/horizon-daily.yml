@@ -61,7 +61,7 @@ jobs:
                 "zh"
               ],
               "max_tokens": 4096,
-              "throttle_sec": 5,
+              "throttle_sec": 0,
               "analysis_concurrency": 1,
               "enrichment_concurrency": 1
             },
@@ -241,6 +241,26 @@ jobs:
           from src.orchestrator import HorizonOrchestrator
           from src.scrapers.collector import sub_source_label
           from src.main import main
+          # Rate-limit every Gemini request, including analysis, dedup, tool planning,
+          # enrichment and retries (the original throttle covers analysis only).
+          import asyncio, time
+          from src.ai.client import GeminiClient
+          gemini_complete = GeminiClient.complete
+          request_lock = asyncio.Lock()
+          next_request_at = 0.0
+          async def free_tier_complete(self, *args, **kwargs):
+              global next_request_at
+              async with request_lock:
+                  await asyncio.sleep(max(0.0, next_request_at - time.monotonic()))
+                  next_request_at = time.monotonic() + 6.0
+                  try:
+                      return await gemini_complete(self, *args, **kwargs)
+                  except Exception as exc:
+                      if getattr(exc, 'code', None) == 429 or '429 RESOURCE_EXHAUSTED' in str(exc):
+                          # Respect the free-tier minute quota before the existing retry.
+                          next_request_at = max(next_request_at, time.monotonic() + 65.0)
+                      raise
+          GeminiClient.complete = free_tier_complete
           
           # A general-news profile, rather than applying technology scoring to world affairs.
           p = Path('profiles/world-news')
