@@ -1,0 +1,125 @@
+name: Horizon Daily
+on:
+  workflow_dispatch:
+    inputs:
+      site_only:
+        description: 'Build website only (no AI requests)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 0 * * *'
+concurrency:
+  group: horizon-daily
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check whether AI is configured
+        id: preflight
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          SITE_ONLY: ${{ inputs.site_only }}
+        run: |
+          if [ "$SITE_ONLY" = true ] || [ -z "$GOOGLE_API_KEY" ]; then
+            echo "generate=false" >> "$GITHUB_OUTPUT"
+            echo "Website only; add GOOGLE_API_KEY to generate news."
+          else
+            echo "generate=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Python
+        if: steps.preflight.outputs.generate == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv
+        if: steps.preflight.outputs.generate == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.11.26'
+      - name: Install dependencies
+        if: steps.preflight.outputs.generate == 'true'
+        run: uv sync --locked
+      - name: Generate Chinese daily digest
+        if: steps.preflight.outputs.generate == 'true'
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          cat > data/config.json <<'JSON'
+          {
+            "ai": {
+              "provider": "gemini",
+              "model": "gemini-3.5-flash-lite",
+              "api_key_env": "GOOGLE_API_KEY",
+              "languages": ["zh"],
+              "max_tokens": 4096,
+              "throttle_sec": 5,
+              "analysis_concurrency": 1,
+              "enrichment_concurrency": 1
+            },
+            "processing": {
+              "profiles_dir": "profiles",
+              "default_profile": "tech-news",
+              "profile_settings": {
+                "tech-news": {"threshold": 7.0, "topic_dedup": true},
+                "tech-blog": {"threshold": 6.0, "topic_dedup": true},
+                "finance-news": {"threshold": 7.0, "topic_dedup": true}
+              }
+            },
+            "sources": {
+              "hackernews": {"enabled": true, "fetch_top_stories": 12, "min_score": 100, "profile": "tech-news"},
+              "github": [
+                {"type": "repo_releases", "owner": "openai", "repo": "openai-agents-python", "enabled": true, "profile": "tech-news"},
+                {"type": "repo_releases", "owner": "langchain-ai", "repo": "langgraph", "enabled": true, "profile": "tech-news"}
+              ],
+              "rss": [
+                {"name": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "category": "ai-tools", "profile": "tech-news"},
+                {"name": "CNBC Finance", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664", "category": "finance", "profile": "finance-news"}
+              ],
+              "reddit": {"enabled": false},
+              "telegram": {"enabled": false}
+            },
+            "digest": {"max_items": 10, "profile_order": ["tech-news", "tech-blog", "finance-news"]},
+            "collection": {"time_window_hours": 24},
+            "webhook": {"enabled": false}
+          }
+          JSON
+          uv run horizon --hours 24
+          test -n "$(find docs/_posts -name '*summary-zh.md' -print -quit)"
+      - name: Archive generated digest
+        if: steps.preflight.outputs.generate == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f docs/_posts/*.md data/summaries/*.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive daily Horizon digest"
+            git push
+          fi
+      - name: Configure website address
+        run: |
+          sed -i 's|^url:.*|url: "https://chenguojun-cgj.github.io"|' docs/_config.yml
+      - uses: actions/configure-pages@v5
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
