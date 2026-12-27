@@ -7,7 +7,9 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 0 * * *'
+    - cron: '17 0 * * *' # 08:17 Beijing, primary
+    - cron: '47 0 * * *' # 08:47 fallback
+    - cron: '27 1 * * *' # 09:27 fallback
 concurrency:
   group: horizon-daily
   cancel-in-progress: false
@@ -21,13 +23,19 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main # Read the latest archive after any queued earlier run.
       - name: Check whether AI is configured
         id: preflight
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           SITE_ONLY: ${{ inputs.site_only }}
         run: |
-          if [ "$SITE_ONLY" = true ] || [ -z "$GOOGLE_API_KEY" ]; then
+          TODAY=$(date -u +%F)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -s "data/summaries/horizon-$TODAY-zh.md" ] && [ -s "docs/_posts/$TODAY-summary-zh.md" ]; then
+            echo "generate=false" >> "$GITHUB_OUTPUT"
+            echo "Today already has a digest; skipping AI to protect free quota."
+          elif [ "$SITE_ONLY" = true ] || [ -z "$GOOGLE_API_KEY" ]; then
             echo "generate=false" >> "$GITHUB_OUTPUT"
             echo "Website only; add GOOGLE_API_KEY to generate news."
           else
