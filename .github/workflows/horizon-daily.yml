@@ -1,4 +1,4 @@
-name: Horizon Daily
+name: Horizon Weekly
 on:
   workflow_dispatch:
     inputs:
@@ -7,10 +7,10 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 0 * * *' # 08:17 Beijing, primary
-    - cron: '47 0 * * *' # 08:47 fallback
-    - cron: '27 1 * * *' # 09:27 fallback
-    - cron: '17 8 * * *' # 16:17 fallback after Gemini daily quota reset
+    - cron: '17 0 * * 6' # Saturday 08:17 Beijing, primary
+    - cron: '47 0 * * 6' # Saturday 08:47 fallback
+    - cron: '27 1 * * 6' # Saturday 09:27 fallback
+    - cron: '17 8 * * 6' # Saturday 16:17 fallback after Gemini daily quota reset
 concurrency:
   group: horizon-daily
   cancel-in-progress: false
@@ -35,7 +35,7 @@ jobs:
           TODAY=$(date -u +%F)
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -s "data/summaries/horizon-$TODAY-zh.md" ] && [ -s "docs/_posts/$TODAY-summary-zh.md" ]; then
             echo "generate=false" >> "$GITHUB_OUTPUT"
-            echo "Today already has a digest; skipping AI to protect free quota."
+            echo "This Saturday already has a weekly digest; skipping AI to protect free quota."
           elif [ "$SITE_ONLY" = true ] || [ -z "$GOOGLE_API_KEY" ]; then
             echo "generate=false" >> "$GITHUB_OUTPUT"
             echo "Website only; add GOOGLE_API_KEY to generate news."
@@ -55,7 +55,7 @@ jobs:
       - name: Install dependencies
         if: steps.preflight.outputs.generate == 'true'
         run: uv sync --locked
-      - name: Generate Chinese daily digest
+      - name: Generate Chinese weekly digest
         if: steps.preflight.outputs.generate == 'true'
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
@@ -194,6 +194,24 @@ jobs:
                   "url": "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-US&gl=US&ceid=US:en",
                   "profile": "world-news",
                   "enabled": true
+                },
+                {
+                  "name": "Google News Week Technology",
+                  "url": "https://news.google.com/rss/search?q=technology%20OR%20AI%20OR%20science%20OR%20semiconductor%20OR%20cybersecurity%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
+                  "profile": "tech-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Google News Week Finance",
+                  "url": "https://news.google.com/rss/search?q=economy%20OR%20markets%20OR%20trade%20OR%20inflation%20OR%20central%20bank%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
+                  "profile": "finance-news",
+                  "enabled": true
+                },
+                {
+                  "name": "Google News Week Society",
+                  "url": "https://news.google.com/rss/search?q=world%20news%20OR%20public%20affairs%20OR%20society%20OR%20climate%20OR%20health%20when%3A7d&hl=en-US&gl=US&ceid=US:en",
+                  "profile": "world-news",
+                  "enabled": true
                 }
               ],
               "reddit": {
@@ -236,7 +254,7 @@ jobs:
               }
             },
             "collection": {
-              "time_window_hours": 24
+              "time_window_hours": 168
             },
             "webhook": {
               "enabled": false
@@ -357,44 +375,56 @@ jobs:
               f.write('\nPrioritize worldwide AI, science, chips, major technology companies, regulation, cybersecurity and important infrastructure or product advances. Give minor developer-only tools lower priority. Rank by real-world impact, not clicks or geographic bias.\n')
           with Path('profiles/finance-news/analysis.md').open('a',encoding='utf-8') as f:
               f.write('\nPrioritize global macroeconomic policy, central banks, markets, trade, currencies, major companies, key data and developments across regions. Distinguish facts and forecasts.\n')
-          # Stay within the project's free quota: at most 40 candidates per domain,
-          # balanced round-robin across feeds, newest first within each feed.
+          # Sample the whole week, not just the latest day: round-robin over
+          # publication dates, balancing sources within each category, 40 max.
           original_collect = HorizonOrchestrator.collect_for_digest
           async def bounded_collect(self, since):
               report, items = await original_collect(self, since)
-              groups = defaultdict(lambda: defaultdict(deque))
+              groups = defaultdict(lambda: defaultdict(lambda: defaultdict(deque)))
               for item in sorted(items, key=lambda x: x.published_at, reverse=True):
                   if item.profile in ('tech-news','finance-news','world-news'):
                       source = item.metadata.get('feed_name') or (item.source_type.value + ':' + sub_source_label(item))
-                      groups[item.profile][source].append(item)
+                      groups[item.profile][item.published_at.date()][source].append(item)
               selected = []
               for profile in ('tech-news','finance-news','world-news'):
-                  queues = groups[profile]
+                  days = groups[profile]
+                  source_use = defaultdict(int)
                   batch = []
-                  while len(batch) < 40 and any(queues.values()):
-                      for queue in queues.values():
-                          if queue and len(batch) < 40:
+                  while len(batch) < 40:
+                      previous = len(batch)
+                      for day in sorted(days, reverse=True):
+                          choices = [(source,queue) for source,queue in days[day].items() if queue]
+                          if choices and len(batch) < 40:
+                              source, queue = min(choices,key=lambda pair: (source_use[pair[0]], -pair[1][0].published_at.timestamp()))
                               batch.append(queue.popleft())
-                  print(f'{profile}: {len(batch)} candidates for scoring')
+                              source_use[source] += 1
+                      if len(batch) == previous:
+                          break
+                  print(f'{profile}: {len(batch)} candidates across {len({x.published_at.date() for x in batch})} publication dates')
                   selected.extend(batch)
               return report, selected
           HorizonOrchestrator.collect_for_digest = bounded_collect
+          # Prioritize consequential developments across seven days, not just breaking news.
+          for profile_id in ('tech-news','finance-news','world-news'):
+              with Path(f'profiles/{profile_id}/analysis.md').open('a',encoding='utf-8') as f:
+                  f.write('\nThis is a weekly digest: rank the most consequential verified developments of the last seven days regardless of which day they occurred. Avoid minor updates and repetitive coverage.\n')
           # Never mistake the earlier same-day digest for a successful fresh run.
           today = datetime.now(timezone.utc).date().isoformat()
           summary = Path(f'data/summaries/horizon-{today}-zh.md')
           post = Path(f'docs/_posts/{today}-summary-zh.md')
           summary.unlink(missing_ok=True)
           post.unlink(missing_ok=True)
-          sys.argv = ['horizon','--hours','24']
+          sys.argv = ['horizon','--hours','168']
           main()
           if not summary.is_file() or not post.is_file():
               raise RuntimeError('No new digest generated; keeping the previously published page.')
           # Show actual counts and the target even when the day's reliable news is sparse.
           body = summary.read_text(encoding='utf-8')
           counts = {k:len(re.findall(r'<a id="item-'+k+r'-\d+">',body)) for k in ('tech-news','finance-news','world-news')}
-          line = '\n> 分栏实际数量：科技 '+str(counts['tech-news'])+'/10 · 财经 '+str(counts['finance-news'])+'/10 · 社会 '+str(counts['world-news'])+'/10。若不足 10 条，仅展示可信且符合条件的新闻。\n'
+          line = '\n> 周报范围：过去 7 天，每周六更新。\n\n> 分栏实际数量：科技 '+str(counts['tech-news'])+'/10 · 财经 '+str(counts['finance-news'])+'/10 · 社会 '+str(counts['world-news'])+'/10。若不足 10 条，仅展示可信且符合条件的新闻。\n'
           for file in (summary,post):
-              content = file.read_text(encoding='utf-8')
+              content = file.read_text(encoding='utf-8').replace('Horizon Summary:', 'Horizon Weekly:')
+              content = content.replace('过去 24 小时','过去 7 天').replace('过去24小时','过去7天')
               content = re.sub(r'(?m)^(> 从[^\n]+\n)',lambda m:m.group(1)+line,content,count=1)
               file.write_text(content,encoding='utf-8')
           print('Published per-category counts:',counts)
@@ -407,12 +437,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f docs/_posts/*.md data/summaries/*.md
           if ! git diff --cached --quiet; then
-            git commit -m "Archive daily Horizon digest"
+            git commit -m "Archive weekly Horizon digest"
             git push
           fi
       - name: Configure website address
         run: |
           sed -i 's|^url:.*|url: "https://chenguojun-cgj.github.io"|' docs/_config.yml
+          sed -i 's|^title:.*|title: "Horizon Weekly"|' docs/_config.yml
       - uses: actions/configure-pages@v5
       - uses: actions/jekyll-build-pages@v1
         with:
