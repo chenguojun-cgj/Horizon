@@ -10,6 +10,7 @@ on:
     - cron: '17 0 * * *' # 08:17 Beijing, primary
     - cron: '47 0 * * *' # 08:47 fallback
     - cron: '27 1 * * *' # 09:27 fallback
+    - cron: '17 8 * * *' # 16:17 fallback after Gemini daily quota reset
 concurrency:
   group: horizon-daily
   cancel-in-progress: false
@@ -253,6 +254,7 @@ jobs:
           # enrichment and retries (the original throttle covers analysis only).
           import asyncio, time
           from src.ai.client import GeminiClient
+          from src.ai.errors import AIProviderUnavailableError
           gemini_complete = GeminiClient.complete
           request_lock = asyncio.Lock()
           next_request_at = 0.0
@@ -265,6 +267,10 @@ jobs:
                       return await gemini_complete(self, *args, **kwargs)
                   except Exception as exc:
                       if getattr(exc, 'code', None) == 429 or '429 RESOURCE_EXHAUSTED' in str(exc):
+                          # A daily quota cannot recover within this job. Stop immediately;
+                          # the post-reset fallback can safely run later.
+                          if 'GenerateRequestsPerDay' in str(exc) or 'per day limit exceeded' in str(exc).lower():
+                              raise AIProviderUnavailableError('Gemini free daily quota exhausted; wait for reset') from exc
                           # Respect the free-tier minute quota before the existing retry.
                           next_request_at = max(next_request_at, time.monotonic() + 65.0)
                       raise
