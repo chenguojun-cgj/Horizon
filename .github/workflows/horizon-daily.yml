@@ -59,6 +59,7 @@ jobs:
         if: steps.preflight.outputs.generate == 'true'
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           cat > data/config.json <<'JSON'
           {
@@ -250,30 +251,87 @@ jobs:
           from src.orchestrator import HorizonOrchestrator
           from src.scrapers.collector import sub_source_label
           from src.main import main
-          # Rate-limit every Gemini request, including analysis, dedup, tool planning,
-          # enrichment and retries (the original throttle covers analysis only).
-          import asyncio, time
+          # Free-first circuit breaker; paid fallback is inactive without its GitHub secret.
+          import asyncio, os, time
+          from openai import AsyncOpenAI
           from src.ai.client import GeminiClient
           from src.ai.errors import AIProviderUnavailableError
+          from src.ai.tokens import record_usage
           gemini_complete = GeminiClient.complete
           request_lock = asyncio.Lock()
           next_request_at = 0.0
-          async def free_tier_complete(self, *args, **kwargs):
-              global next_request_at
+          gemini_failures = 0
+          paid_active = False
+          paid_client = None
+          paid_requests = 0
+          paid_cost_upper = 0.0
+          PAID_RUN_USD_LIMIT = 0.25
+          PAID_REQUEST_LIMIT = 225
+          async def paid_complete(system, user, temperature, max_tokens):
+              global paid_client, paid_requests, paid_cost_upper
+              if not os.environ.get('DEEPSEEK_API_KEY'):
+                  raise AIProviderUnavailableError('DeepSeek fallback key is not configured')
+              if paid_client is None:
+                  paid_client = AsyncOpenAI(api_key=os.environ['DEEPSEEK_API_KEY'], base_url='https://api.deepseek.com', max_retries=0, timeout=45.0)
+              # Conservative input estimate and maximum output at current peak rates.
+              input_upper = len((system + user).encode('utf-8')) + 128
+              reserve = (input_upper * 0.30 + max_tokens * 1.20) / 1_000_000
+              if paid_requests >= PAID_REQUEST_LIMIT or paid_cost_upper + reserve > PAID_RUN_USD_LIMIT:
+                  raise AIProviderUnavailableError('DeepSeek fallback per-run budget limit reached')
+              paid_requests += 1
+              paid_cost_upper += reserve
+              try:
+                  response = await paid_client.chat.completions.create(
+                      model='deepseek-flash', messages=[{'role':'system','content':system},{'role':'user','content':user}],
+                      temperature=temperature, max_tokens=max_tokens, response_format={'type':'json_object'},
+                      extra_body={'thinking':{'type':'disabled'}})
+              except Exception as exc:
+                  if getattr(exc,'status_code',None) in (401,402,403):
+                      raise AIProviderUnavailableError('DeepSeek fallback authentication or balance unavailable') from exc
+                  raise
+              usage = getattr(response,'usage',None)
+              if usage:
+                  inp, out = usage.prompt_tokens, usage.completion_tokens
+                  record_usage('deepseek', input_tokens=inp, output_tokens=out)
+                  paid_cost_upper += (inp * 0.30 + out * 1.20) / 1_000_000 - reserve
+              result = response.choices[0].message.content
+              if not result:
+                  raise ValueError('Empty fallback response')
+              return result
+          async def free_tier_complete(self, system, user, temperature=None, max_tokens=None):
+              global next_request_at, gemini_failures, paid_active
+              temp = self.temperature if temperature is None else temperature
+              cap = min(self.max_tokens if max_tokens is None else max_tokens, 4096)
               async with request_lock:
-                  await asyncio.sleep(max(0.0, next_request_at - time.monotonic()))
-                  next_request_at = time.monotonic() + 6.0
-                  try:
-                      return await gemini_complete(self, *args, **kwargs)
-                  except Exception as exc:
-                      if getattr(exc, 'code', None) == 429 or '429 RESOURCE_EXHAUSTED' in str(exc):
-                          # A daily quota cannot recover within this job. Stop immediately;
-                          # the post-reset fallback can safely run later.
-                          if 'GenerateRequestsPerDay' in str(exc) or 'per day limit exceeded' in str(exc).lower():
-                              raise AIProviderUnavailableError('Gemini free daily quota exhausted; wait for reset') from exc
-                          # Respect the free-tier minute quota before the existing retry.
-                          next_request_at = max(next_request_at, time.monotonic() + 65.0)
-                      raise
+                  if not paid_active:
+                      await asyncio.sleep(max(0.0, next_request_at - time.monotonic()))
+                      next_request_at = time.monotonic() + 6.0
+                      try:
+                          result = await gemini_complete(self,system,user,temperature,max_tokens)
+                          if not result:
+                              raise ValueError('Empty Gemini response')
+                          gemini_failures = 0
+                          return result
+                      except Exception as exc:
+                          message = str(exc)
+                          code = getattr(exc,'code',None) or getattr(exc,'status_code',None)
+                          daily = 'GenerateRequestsPerDay' in message or 'per day limit exceeded' in message.lower()
+                          limited = code == 429 or '429 RESOURCE_EXHAUSTED' in message
+                          unusable = daily or code in (401,403) or isinstance(exc,AIProviderUnavailableError)
+                          transient = limited or code in (500,502,503,504) or 'Empty Gemini response' in message
+                          if not unusable and not transient:
+                              raise
+                          gemini_failures += 1
+                          if limited and not daily:
+                              next_request_at = max(next_request_at,time.monotonic()+65.0)
+                          if (unusable or gemini_failures >= 3) and os.environ.get('DEEPSEEK_API_KEY'):
+                              paid_active = True
+                              print('Gemini unavailable; switching to budget-limited DeepSeek for this run.')
+                          elif unusable:
+                              raise AIProviderUnavailableError('Gemini unavailable; no paid fallback key configured') from exc
+                          else:
+                              raise
+                  return await paid_complete(system,user,temp,cap)
           GeminiClient.complete = free_tier_complete
           
           # A general-news profile, rather than applying technology scoring to world affairs.
@@ -340,6 +398,7 @@ jobs:
               content = re.sub(r'(?m)^(> 从[^\n]+\n)',lambda m:m.group(1)+line,content,count=1)
               file.write_text(content,encoding='utf-8')
           print('Published per-category counts:',counts)
+          print(f'DeepSeek fallback requests: {paid_requests}; estimated peak-rate USD: {paid_cost_upper:.4f}')
           PY
       - name: Archive generated digest
         if: steps.preflight.outputs.generate == 'true'
