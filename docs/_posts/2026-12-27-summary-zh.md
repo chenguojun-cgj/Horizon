@@ -575,16 +575,19 @@ rss · Al Jazeera · 12月27日 01:53
 <a id="item-world-news-6"></a>
 ### [埃及 Mada Masr 案：新闻自由受审](https://www.dw.com/en/mada-masr-case-puts-press-freedom-on-trial-in-egypt/a-80285705?maca=en-rss-en-world-4025-rdf) ⭐️ 7.0/10
 
-据德国之声报道，埃及当局加大对独立媒体的打压，对记者莉娜·阿塔拉（Lina Attalah）判处监禁，法院下令关闭新闻网站 Mada Masr，并对整个编辑部提出恐怖主义指控。报道未说明判决日期、刑期或具体法律依据。
+埃及独立媒体 Mada Masr 面临司法压力。其主编莉娜·阿塔拉（Lina Attalah）涉及两起不同案件：2024 年曾被缺席判处一年监禁；2026 年 10 月 27 日，法院在另一起无证经营网站案件中裁定关闭媒体并处以罚款。12 月 27 日，Mada Masr 报道，上诉法院批准了她的重审法官回避申请。
 
 rss · DW World · 12月26日 18:59
 
-**「背景」** 据《卫报》报道，阿塔拉是 Mada Masr 的主编，此前曾被拘留，后获释，法院同时下令关闭该网站。BBC 报道称，新开罗轻罪法院对她处以 300 万埃及镑（约 5.35 万美元）罚款，这是该罪名下的最高处罚，Mada Masr 称罚款缴纳后她获释。Al-Monitor 报道称，法院认定她无证运营网站，并下令关闭该媒体、没收其设备。
+**「背景」** 《卫报》10 月 28 日报道，阿塔拉在缴纳 300 万埃及镑罚款后获释。该报道提及另一个事实核查平台 Matsadaash 的团队被捕，不能将该平台的指控归于 Mada Masr。12 月 27 日的重审回避决定涉及 2024 年的案件，并不意味着关闭网站的判决已撤销。
+
+*更正（12 月 28 日）：此前摘要混淆了两起案件和不同媒体机构，现已核对来源并修正。*
 
 **「影响」** 据《纽约时报》报道，国际媒体监测机构将埃及列为新闻自由排名最低的国家之一，保护记者委员会称埃及是全球关押记者最多的国家之一，有 25 名记者在押。PEN International 称，当局多次针对 Mada Masr 及其记者采取行动。德国之声报道称，联合国批评埃及“对新闻自由的攻击不断扩大”，敦促当局停止骚扰记者和新闻机构。
 
 <details><summary>参考链接</summary>
 <ul>
+<li><a href="https://www.madamasr.com/en/2026/12/27/news/u/appeals-court-recuses-judge-from-lina-attalahs-retrial/">Mada Masr：重审法官回避（12 月 27 日）</a></li>
 <li><a href="https://www.theguardian.com/world/2026/oct/28/egypt-lina-attalah-mada-masr-press-freedom-clampdown">Egypt fines prominent editor Lina Attalah and shuts ... | The Guardian</a></li>
 <li><a href="https://www.bbc.com/news/articles/cw8rz14k1jvxo">Lina Attalah : Egypt court fines journalist Lina Attalah and orders...</a></li>
 <li><a href="https://www.al-monitor.com/originals/2026/10/egypt-orders-closure-mada-masr-releases-editor-lina-attalah">Egypt orders closure of Mada Masr, releases editor Lina Attalah</a></li>
